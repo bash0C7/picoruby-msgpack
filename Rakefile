@@ -115,16 +115,44 @@ file PICORUBY_DIR => BUILD do
   logged("clone_picoruby_submodules", "git", "submodule", "update", "--init", "--recursive", "--depth", "1", *PICORUBY_SUBMODULES, chdir: PICORUBY_DIR)
 end
 
+LINUX_IMAGE = "picoruby-msgpack-linux"
+LINUX_STAMP = File.join(BUILD, "linux_image.stamp")
+LINUX_BUILD = File.join(BUILD, "picoruby_linux")
+
+def linux(*cmd, env: {}, chdir: ROOT)
+  work = ->(s) { s.to_s.sub(ROOT, "/work") }
+  ["docker", "run", "--rm", "--platform", "linux/amd64", "-v", "#{ROOT}:/work", "-w", work.(chdir),
+   *env.flat_map { |k, val| ["-e", "#{k}=#{work.(val)}"] }, LINUX_IMAGE, *cmd.map(&work)]
+end
+
+file LINUX_STAMP => [BUILD, File.join(ROOT, "test", "Dockerfile")] do
+  logged("build_linux_image", "docker", "build", "--platform", "linux/amd64", "-t", LINUX_IMAGE, File.join(ROOT, "test"))
+  touch LINUX_STAMP
+end
+
 PICORUBY_VMS = { "picoruby" => "picoruby", "picoruby32" => "picoruby", "femtoruby" => "femtoruby" }
+LINUX_VMS = %w[picoruby32]
 
 def picoruby_exe(vm)
-  File.join(PICORUBY_DIR, "build", "msgpack_#{vm}", "bin", PICORUBY_VMS.fetch(vm))
+  root = LINUX_VMS.include?(vm) ? LINUX_BUILD : File.join(PICORUBY_DIR, "build")
+  File.join(root, "msgpack_#{vm}", "bin", PICORUBY_VMS.fetch(vm))
+end
+
+def vm_command(vm, *cmd, env: {})
+  LINUX_VMS.include?(vm) ? [linux(*cmd, env: env), {}] : [cmd, env]
 end
 
 PICORUBY_VMS.each_key do |vm|
-  file picoruby_exe(vm) => [PICORUBY_DIR, GEMSPEC, LIB, t("#{vm}_config")] do
-    rm_rf File.join(PICORUBY_DIR, "build", "msgpack_#{vm}")
-    logged("build_#{vm}", "rake", "all", env: { "MRUBY_CONFIG" => t("#{vm}_config") }, chdir: PICORUBY_DIR)
+  deps = [PICORUBY_DIR, GEMSPEC, LIB, t("#{vm}_config")]
+  deps << LINUX_STAMP if LINUX_VMS.include?(vm)
+  file picoruby_exe(vm) => deps do
+    rm_rf File.dirname(File.dirname(picoruby_exe(vm)))
+    env = { "MRUBY_CONFIG" => t("#{vm}_config") }
+    if LINUX_VMS.include?(vm)
+      logged("build_#{vm}", *linux("rake", "all", env: env.merge("MRUBY_BUILD_DIR" => LINUX_BUILD), chdir: PICORUBY_DIR))
+    else
+      logged("build_#{vm}", "rake", "all", env: env, chdir: PICORUBY_DIR)
+    end
   end
 end
 
@@ -144,7 +172,7 @@ end
 
 PICORUBY_VMS.each_key do |vm|
   task "gem_#{vm}" => picoruby_exe(vm) do
-    smoke("gem_#{vm}", picoruby_exe(vm), t("smoke"))
+    smoke("gem_#{vm}", *vm_command(vm, picoruby_exe(vm), t("smoke")).first)
   end
 end
 
@@ -180,7 +208,8 @@ SCRIPTED.each do |target, (exe, parts)|
     task name => [exe, *VECTORS] do
       script = File.join(BUILD, "test_#{name}.rb")
       File.write(script, files.map { |p| File.read(part(p)) }.join("\n"))
-      run_tests("test_#{name}", exe, script, env: { "PICORUBY_HEAP_SIZE" => "262144" })
+      cmd, env = vm_command(target, exe, script, env: { "PICORUBY_HEAP_SIZE" => "262144" })
+      run_tests("test_#{name}", *cmd, env: env)
     end
   end
 end
