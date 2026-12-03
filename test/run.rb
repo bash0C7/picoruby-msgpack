@@ -1,0 +1,5 @@
+CHECK.vectors(V_ROUNDTRIP, true, true)
+CHECK.vectors(V_PACK, true, false)
+CHECK.vectors(V_UNPACK, false, true)
+CHECK.errors(ERRORS)
+CHECK.pack_error(Object.new, TypeError)
