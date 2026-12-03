@@ -36,7 +36,7 @@ def part(name)
   name.start_with?("vectors") ? v(name) : t(name)
 end
 
-VECTORS = %w[vectors vectors_int64 vectors_errors].map { |n| v(n) }
+VECTORS = %w[vectors vectors_int64 vectors_errors vectors_bigint].map { |n| v(n) }
 
 def logged(name, *cmd, env: {}, chdir: ROOT)
   mkdir_p LOGS, verbose: false
@@ -70,7 +70,7 @@ file MRUBY => [MRUBY_DIR, t("mruby_config")] do
   logged("build_mruby", "rake", "all", env: { "MRUBY_CONFIG" => t("mruby_config") }, chdir: MRUBY_DIR)
 end
 
-file GEM_MRUBY => [MRUBY_DIR, GEMSPEC, t("mruby_gem_config")] do
+file GEM_MRUBY => [MRUBY_DIR, GEMSPEC, LIB, t("mruby_gem_config")] do
   logged("build_mruby_gem", "rake", "all", env: { "MRUBY_CONFIG" => t("mruby_gem_config") }, chdir: MRUBY_DIR)
 end
 
@@ -101,9 +101,14 @@ file PICORUBY_DIR => BUILD do
   logged("clone_picoruby_submodules", "git", "submodule", "update", "--init", "--recursive", "--depth", "1", *PICORUBY_SUBMODULES, chdir: PICORUBY_DIR)
 end
 
-{ "picoruby" => "picoruby", "femtoruby" => "femtoruby" }.each do |vm, bin|
-  exe = File.join(PICORUBY_DIR, "build", "msgpack_#{vm}", "bin", bin)
-  file exe => [PICORUBY_DIR, GEMSPEC, t("#{vm}_config")] do
+PICORUBY_VMS = { "picoruby" => "picoruby", "picoruby32" => "picoruby", "femtoruby" => "femtoruby" }
+
+def picoruby_exe(vm)
+  File.join(PICORUBY_DIR, "build", "msgpack_#{vm}", "bin", PICORUBY_VMS.fetch(vm))
+end
+
+PICORUBY_VMS.each_key do |vm|
+  file picoruby_exe(vm) => [PICORUBY_DIR, GEMSPEC, LIB, t("#{vm}_config")] do
     rm_rf File.join(PICORUBY_DIR, "build", "msgpack_#{vm}")
     logged("build_#{vm}", "rake", "all", env: { "MRUBY_CONFIG" => t("#{vm}_config") }, chdir: PICORUBY_DIR)
   end
@@ -123,25 +128,25 @@ task :gem => GEM_MRUBY do
   smoke("gem_mruby", GEM_MRUBY, "-e", 'p MessagePack.unpack(MessagePack.pack([1.5, "a", { "k" => -1 }]))')
 end
 
-task :gem_picoruby => File.join(PICORUBY_DIR, "build", "msgpack_picoruby", "bin", "picoruby") do |task|
-  smoke("gem_picoruby", task.prerequisites.first, t("smoke"))
-end
-
-task :gem_femtoruby => File.join(PICORUBY_DIR, "build", "msgpack_femtoruby", "bin", "femtoruby") do |task|
-  smoke("gem_femtoruby", task.prerequisites.first, t("smoke"))
+PICORUBY_VMS.each_key do |vm|
+  task "gem_#{vm}" => picoruby_exe(vm) do
+    smoke("gem_#{vm}", picoruby_exe(vm), t("smoke"))
+  end
 end
 
 COMMON = %w[lib check vectors vectors_errors run]
+INT64 = %w[vectors_int64 run_int64]
 
 COMPILED = {
-  "mruby" => [MRUBY, COMMON + %w[vectors_int64 run_int64 run_large report]],
-  "mrubyc32" => [File.join(BUILD, "mrubyc32"), COMMON + %w[run_int32 report]],
-  "mrubyc64" => [File.join(BUILD, "mrubyc64"), COMMON + %w[vectors_int64 run_int64 report]]
+  "mruby" => [MRUBY, COMMON + INT64 + %w[vectors_bigint run_bigint run_large report]],
+  "mrubyc32" => [File.join(BUILD, "mrubyc32"), COMMON + %w[run_int32 run_range64 report]],
+  "mrubyc64" => [File.join(BUILD, "mrubyc64"), COMMON + INT64 + %w[run_range64 report]]
 }
 
 SCRIPTED = {
-  "picoruby" => [File.join(PICORUBY_DIR, "build", "msgpack_picoruby", "bin", "picoruby"), COMMON + %w[vectors_int64 run_int64 report]],
-  "femtoruby" => [File.join(PICORUBY_DIR, "build", "msgpack_femtoruby", "bin", "femtoruby"), COMMON + %w[vectors_int64 run_int64 report]]
+  "picoruby" => [picoruby_exe("picoruby"), COMMON + INT64 + %w[run_range64 report]],
+  "picoruby32" => [picoruby_exe("picoruby32"), COMMON + INT64 + %w[vectors_bigint run_bigint report]],
+  "femtoruby" => [picoruby_exe("femtoruby"), COMMON + INT64 + %w[run_range64 report]]
 }
 
 COMPILED.each do |target, (exe, parts)|
@@ -160,5 +165,5 @@ SCRIPTED.each do |target, (exe, parts)|
   end
 end
 
-task :test => [:subset, :gem, :gem_picoruby, :gem_femtoruby, *COMPILED.keys, *SCRIPTED.keys]
+task :test => [:subset, :gem, *PICORUBY_VMS.keys.map { |vm| "gem_#{vm}" }, *COMPILED.keys, *SCRIPTED.keys]
 task :default => :test

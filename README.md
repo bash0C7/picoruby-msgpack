@@ -53,14 +53,17 @@ Errors:
 - `MessagePack::MalformedFormatError` (a `MessagePack::UnpackError`): truncated
   data, an invalid byte, or bytes left after the object.
 - `MessagePack::UnknownExtTypeError` (a `MessagePack::UnpackError`): an ext type.
-- `RangeError`: an integer that does not fit the VM's Integer, such as a uint64
-  above the int64 range.
+- `RangeError`: unpacking an integer that the VM's Integer cannot hold, or
+  packing an Integer outside both the int64 and the uint64 range.
 - `TypeError`: packing any other class.
+
+On the mruby VM an integer beyond the build's Integer width unpacks as a
+Bignum when `mruby-bigint` is built in, and raises `RangeError` without it.
 
 ## Limits on mruby/c
 
-- With 32-bit integers (the mruby/c default), unpacking an integer outside the
-  int32 range raises `RangeError`.
+- Unpacking an integer outside the build's Integer range raises `RangeError`:
+  the int32 range by default, the int64 range with `MRBC_INT64`.
 - mruby/c holds String lengths and Array and Hash sizes in 16 bits, so a
   String (including the String `pack` returns), Array or Hash beyond that
   cannot be packed or unpacked.
@@ -80,9 +83,10 @@ bundle exec rake test
 | task | what it checks |
 |---|---|
 | `subset` | `mrblib/msgpack.rb` uses only syntax and methods mruby/c has, and no integer literal outside int32 |
-| `gem`, `gem_picoruby`, `gem_femtoruby` | the gem builds into mruby, PicoRuby and FemtoRuby and round-trips a value |
-| `mruby` | the test vectors with 64-bit integers, including the 32-bit length forms of str, array and map |
-| `picoruby` | the test vectors on PicoRuby's mruby VM with 64-bit integers |
+| `gem`, `gem_picoruby`, `gem_picoruby32`, `gem_femtoruby` | the gem builds into mruby, PicoRuby and FemtoRuby and round-trips a value |
+| `mruby` | the test vectors with 64-bit integers and `mruby-bigint`, including uint64 values above the int64 range and the 32-bit length forms of str, array and map |
+| `picoruby` | the test vectors on PicoRuby's mruby VM with 64-bit integers and no `mruby-bigint` |
+| `picoruby32` | the test vectors on PicoRuby's mruby VM with 32-bit integers, word boxing and `mruby-bigint`, including uint64 values above the int64 range |
 | `mrubyc32`, `mrubyc64`, `femtoruby` | the test vectors on mruby/c with 32-bit or 64-bit integers |
 
 Each task can be run on its own, for example `bundle exec rake mrubyc32`. The

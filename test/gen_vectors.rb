@@ -66,8 +66,7 @@ ERRORS = [
   ["0101", "MessagePack::MalformedFormatError"],
   ["d40100", "MessagePack::UnknownExtTypeError"],
   ["c702016162", "MessagePack::UnknownExtTypeError"],
-  ["c7020161", "MessagePack::MalformedFormatError"],
-  ["cf8000000000000000", "RangeError"]
+  ["c7020161", "MessagePack::MalformedFormatError"]
 ]
 
 LARGE = [
@@ -78,6 +77,10 @@ LARGE = [
 ]
 
 RANGE32 = %w[ce80000000 cf0000000100000000 d3ffffffff7fffffff d30000000080000000]
+
+RANGE64 = %w[cf8000000000000000 cfffffffffffffffff]
+
+BIG_PACK_ERRORS = [18446744073709551616, -9223372036854775809]
 
 def oracle_error(h)
   MessagePack.unpack([h].pack("H*"))
@@ -105,7 +108,20 @@ end
 end
 ERRORS.each do |h, klass|
   got = oracle_error(h)
-  raise "oracle disagrees on #{h}: #{got.inspect}" unless klass == "RangeError" ? got.nil? : got == klass
+  raise "oracle disagrees on #{h}: #{got.inspect}" unless got == klass
+end
+big = RANGE64.map do |h|
+  v = MessagePack.unpack([h].pack("H*"))
+  raise "oracle disagrees on #{h}" unless hex(MessagePack.pack(v)) == h
+  "[#{lit(v)}, #{h.inspect}]"
+end
+BIG_PACK_ERRORS.each do |v|
+  packed = begin
+    MessagePack.pack(v)
+  rescue RangeError
+    nil
+  end
+  raise "oracle packs #{v}" if packed
 end
 
 def emit(path, prefix, lists)
@@ -125,10 +141,17 @@ File.open(File.join(out, "vectors_errors.rb"), "w") do |f|
   ERRORS.each { |h, k| f.puts "  [#{h.inspect}, #{k}]," }
   f.puts "]"
   f.puts "RANGE32 = #{RANGE32.inspect}"
+  f.puts "RANGE64 = #{RANGE64.inspect}"
   f.puts "LARGE = ["
   LARGE.each do |kind, n, value|
     bytes = MessagePack.pack(value)
     f.puts "  [#{kind.inspect}, #{n}, #{hex(bytes[0, 5]).inspect}, #{bytes.bytesize}],"
   end
   f.puts "]"
+end
+File.open(File.join(out, "vectors_bigint.rb"), "w") do |f|
+  f.puts "B_ROUNDTRIP = ["
+  big.each { |line| f.puts "  #{line}," }
+  f.puts "]"
+  f.puts "B_PACK_ERRORS = #{BIG_PACK_ERRORS.inspect}"
 end

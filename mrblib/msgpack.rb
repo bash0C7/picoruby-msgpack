@@ -69,6 +69,9 @@ module MessagePack
           byte(0xce)
           uint(v, 4)
         else
+          if (v >> 48) > 0xffff
+            raise RangeError, "integer out of range"
+          end
           byte(0xcf)
           uint(v, 8)
         end
@@ -84,6 +87,9 @@ module MessagePack
         byte(0xd2)
         uint(v, 4)
       else
+        if ((-1 - v) >> 48) > 0x7fff
+          raise RangeError, "integer out of range"
+        end
         byte(0xd3)
         uint(v, 8)
       end
@@ -449,9 +455,6 @@ else
     end
 
     def self.uint64(w)
-      if w[0] >= 0x8000
-        raise RangeError, "integer out of range"
-      end
       words(w)
     end
 
