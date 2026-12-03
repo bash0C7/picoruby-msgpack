@@ -58,9 +58,10 @@ Errors:
 
 ## Limits on mruby/c
 
-mruby/c holds String lengths and Array and Hash sizes in 16 bits, so a String
-(including the String `pack` returns), Array or Hash beyond that cannot be
-packed or unpacked.
+- A String longer than 65535 bytes (including the String `pack` returns), an
+  Array with more than 65535 elements, or a Hash with more than 32767 pairs
+  cannot be packed or unpacked.
+- On R2P2's mruby/c firmware for Pico 2 W, a subnormal Float packs as zero.
 
 ## Development
 
