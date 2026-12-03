@@ -1,4 +1,5 @@
 require "rake/clean"
+require "timeout"
 
 ROOT = __dir__
 BUILD = File.join(ROOT, "build")
@@ -46,11 +47,24 @@ def logged(name, *cmd, env: {}, chdir: ROOT)
   log
 end
 
+FAILURES = []
+at_exit { abort "failed: #{FAILURES.join(", ")}" unless FAILURES.empty? }
+
 def run_tests(name, *cmd)
-  log = logged(name, *cmd)
+  mkdir_p LOGS, verbose: false
+  log = File.join(LOGS, "#{name}.log")
+  pid = spawn(*cmd, out: log, err: [:child, :out])
+  status = begin
+    Timeout.timeout(300) { Process.wait2(pid).last }
+  rescue Timeout::Error
+    Process.kill(:KILL, pid)
+    Process.wait(pid)
+    "timed out"
+  end
+  ok = status.respond_to?(:success?) && status.success?
   summary = File.readlines(log).grep(/ tests, /).last.to_s.strip
-  puts "#{name}: #{summary} (#{log})"
-  abort "#{name}: failed, see #{log}" unless summary.end_with?(" 0 failures")
+  puts "#{name}: #{summary.empty? ? "no summary" : summary}#{ok ? "" : ", #{status}"} (#{log})"
+  FAILURES << name unless ok && summary.end_with?(" 0 failures")
 end
 
 def smoke(name, *cmd)
@@ -137,8 +151,10 @@ end
 COMMON = %w[lib check vectors vectors_errors run]
 INT64 = %w[vectors_int64 run_int64]
 
+LARGE_PARTS = %w[lib check vectors_errors run_large report]
+
 COMPILED = {
-  "mruby" => [MRUBY, COMMON + INT64 + %w[vectors_bigint run_bigint run_large report]],
+  "mruby" => [MRUBY, COMMON + INT64 + %w[vectors_bigint run_bigint report]],
   "mrubyc32" => [File.join(BUILD, "mrubyc32"), COMMON + %w[run_int32 run_range64 report]],
   "mrubyc64" => [File.join(BUILD, "mrubyc64"), COMMON + INT64 + %w[run_range64 report]]
 }
@@ -150,20 +166,26 @@ SCRIPTED = {
 }
 
 COMPILED.each do |target, (exe, parts)|
-  task target => [MRUBY, exe, *VECTORS] do
-    mrb = File.join(BUILD, "test_#{target}.mrb")
-    logged("compile_#{target}", MRBC, "-o", mrb, *parts.map { |p| part(p) })
-    run_tests("test_#{target}", *(target == "mruby" ? [exe, "-b", mrb] : [exe, mrb]))
+  { target => parts, "#{target}_large" => LARGE_PARTS }.each do |name, files|
+    task name => [MRUBY, exe, *VECTORS] do
+      mrb = File.join(BUILD, "test_#{name}.mrb")
+      logged("compile_#{name}", MRBC, "-o", mrb, *files.map { |p| part(p) })
+      run_tests("test_#{name}", *(target == "mruby" ? [exe, "-b", mrb] : [exe, mrb]))
+    end
   end
 end
 
 SCRIPTED.each do |target, (exe, parts)|
-  task target => [exe, *VECTORS] do
-    script = File.join(BUILD, "test_#{target}.rb")
-    File.write(script, parts.map { |p| File.read(part(p)) }.join("\n"))
-    run_tests("test_#{target}", exe, script)
+  { target => parts, "#{target}_large" => LARGE_PARTS }.each do |name, files|
+    task name => [exe, *VECTORS] do
+      script = File.join(BUILD, "test_#{name}.rb")
+      File.write(script, files.map { |p| File.read(part(p)) }.join("\n"))
+      run_tests("test_#{name}", exe, script)
+    end
   end
 end
 
-task :test => [:subset, :gem, *PICORUBY_VMS.keys.map { |vm| "gem_#{vm}" }, *COMPILED.keys, *SCRIPTED.keys]
+TARGETS = COMPILED.keys + SCRIPTED.keys
+
+task :test => [:subset, :gem, *PICORUBY_VMS.keys.map { |vm| "gem_#{vm}" }, *TARGETS, *TARGETS.map { |name| "#{name}_large" }]
 task :default => :test

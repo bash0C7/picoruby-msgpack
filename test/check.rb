@@ -72,9 +72,6 @@ class Check
       end
       return true
     end
-    if a.is_a?(Integer) && b.is_a?(Integer)
-      return a.to_s == b.to_s
-    end
     a.class == b.class && a == b
   end
 
@@ -139,23 +136,17 @@ class Check
   end
 
   def build(kind, n)
-    if kind == "str"
-      v = ""
-      while v.bytesize < n
+    v = kind == "str" ? "" : kind == "array" ? [] : {}
+    i = 0
+    while i < n
+      if kind == "str"
         v << "x"
-      end
-    elsif kind == "array"
-      v = []
-      while v.size < n
+      elsif kind == "array"
         v << 0
-      end
-    else
-      v = {}
-      i = 0
-      while i < n
+      else
         v[i] = 0
-        i += 1
       end
+      i += 1
     end
     v
   end

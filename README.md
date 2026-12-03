@@ -84,13 +84,15 @@ bundle exec rake test
 |---|---|
 | `subset` | `mrblib/msgpack.rb` uses only syntax and methods mruby/c has, and no integer literal outside int32 |
 | `gem`, `gem_picoruby`, `gem_picoruby32`, `gem_femtoruby` | the gem builds into mruby, PicoRuby and FemtoRuby and round-trips a value |
-| `mruby` | the test vectors with 64-bit integers and `mruby-bigint`, including uint64 values above the int64 range and the 32-bit length forms of str, array and map |
+| `mruby` | the test vectors with 64-bit integers and `mruby-bigint`, including uint64 values above the int64 range |
 | `picoruby` | the test vectors on PicoRuby's mruby VM with 64-bit integers and no `mruby-bigint` |
 | `picoruby32` | the test vectors on PicoRuby's mruby VM with 32-bit integers, word boxing and `mruby-bigint`, including uint64 values above the int64 range |
 | `mrubyc32`, `mrubyc64`, `femtoruby` | the test vectors on mruby/c with 32-bit or 64-bit integers |
+| `<target>_large`, for each target above | the 16-bit and 32-bit length forms of str, array and map, with values built at run time |
 
 Each task can be run on its own, for example `bundle exec rake mrubyc32`. The
-expected bytes come from the CRuby `msgpack` gem. Each step writes its full
+expected values come from the CRuby `msgpack` gem. `rake test` runs every task
+even when one fails, then lists the failed ones. Each step writes its full
 output to `build/logs/<step>.log`.
 
 ## License
