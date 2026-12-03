@@ -50,10 +50,10 @@ end
 FAILURES = []
 at_exit { abort "failed: #{FAILURES.join(", ")}" unless FAILURES.empty? }
 
-def run_tests(name, *cmd)
+def run_tests(name, *cmd, env: {})
   mkdir_p LOGS, verbose: false
   log = File.join(LOGS, "#{name}.log")
-  pid = spawn(*cmd, out: log, err: [:child, :out])
+  pid = spawn(env, *cmd, out: log, err: [:child, :out])
   status = begin
     Timeout.timeout(300) { Process.wait2(pid).last }
   rescue Timeout::Error
@@ -180,7 +180,7 @@ SCRIPTED.each do |target, (exe, parts)|
     task name => [exe, *VECTORS] do
       script = File.join(BUILD, "test_#{name}.rb")
       File.write(script, files.map { |p| File.read(part(p)) }.join("\n"))
-      run_tests("test_#{name}", exe, script)
+      run_tests("test_#{name}", exe, script, env: { "PICORUBY_HEAP_SIZE" => "262144" })
     end
   end
 end
