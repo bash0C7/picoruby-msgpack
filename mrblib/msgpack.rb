@@ -477,7 +477,7 @@ else
     end
 
     def self.float64_bytes(f)
-      [f].pack("G")
+      f == f ? [f].pack("G") : [0x7ff8, 0, 0, 0].pack("nnnn")
     end
   end
 end

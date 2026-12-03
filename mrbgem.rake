@@ -3,5 +3,11 @@ MRuby::Gem::Specification.new('picoruby-msgpack') do |spec|
   spec.author  = 'bash0C7'
   spec.summary = 'MessagePack for PicoRuby, mruby and mruby/c in pure Ruby'
 
-  spec.add_dependency 'mruby-pack' unless build.cc.defines.include?('PICORB_VM_MRUBYC')
+  %w[mruby-pack mruby-string-ext].each do |name|
+    if !build.respond_to?(:picoruby?)
+      spec.add_dependency name
+    elsif build.picoruby?
+      spec.add_dependency name, gemdir: "#{MRUBY_ROOT}/mrbgems/picoruby-mruby/lib/mruby/mrbgems/#{name}"
+    end
+  end
 end
